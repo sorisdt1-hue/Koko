@@ -1,0 +1,144 @@
+name: Android Build (APK + AAB)
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-build-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build APK & AAB
+    runs-on: ubuntu-latest
+
+    env:
+      ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+      KEYSTORE_PASS: ${{ secrets.KEYSTORE_PASS }}
+      KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+      KEY_PASS: ${{ secrets.KEY_PASS }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Set up Java 21 (Temurin)
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+
+      - name: Set up Android SDK (API 36 + Build-Tools 36.0.0)
+        uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools platforms;android-36 build-tools;36.0.0'
+
+      - name: Install npm dependencies
+        run: npm install
+
+      - name: Add Android platform (if missing) and sync Capacitor
+        run: |
+          set -euo pipefail
+          if [ ! -d "android" ]; then
+            npx cap add android
+          fi
+          npx cap sync android
+
+      - name: Inject AdMob App ID into strings.xml and AndroidManifest.xml
+        run: |
+          python3 - <<'PY'
+          import pathlib, re, sys
+          ADMOB_APP_ID = "ca-app-pub-9354496287376511~4053747187"
+          strings_path = pathlib.Path("android/app/src/main/res/values/strings.xml")
+          manifest_path = pathlib.Path("android/app/src/main/AndroidManifest.xml")
+          if not strings_path.exists() or not manifest_path.exists():
+              sys.exit("android project files not found")
+          xml = strings_path.read_text(encoding="utf-8")
+          if re.search(r'<string\s+name="admob_app_id"', xml):
+              xml = re.sub(r'(<string\s+name="admob_app_id">).*?(</string>)', lambda m: m.group(1) + ADMOB_APP_ID + m.group(2), xml, count=1, flags=re.S)
+          else:
+              xml = xml.replace("</resources>", '    <string name="admob_app_id">' + ADMOB_APP_ID + "</string>\n</resources>", 1)
+          strings_path.write_text(xml, encoding="utf-8")
+          manifest = manifest_path.read_text(encoding="utf-8")
+          if "com.google.android.gms.ads.APPLICATION_ID" not in manifest:
+              meta = '    <meta-data\n            android:name="com.google.android.gms.ads.APPLICATION_ID"\n            android:value="@string/admob_app_id" />\n    '
+              idx = manifest.rfind("</application>")
+              manifest = manifest[:idx] + meta + manifest[idx:]
+              manifest_path.write_text(manifest, encoding="utf-8")
+          PY
+
+      - name: Patch android/app/build.gradle for optional release signing
+        run: |
+          python3 - <<'PY'
+          import pathlib, sys
+          gradle_path = pathlib.Path("android/app/build.gradle")
+          content = gradle_path.read_text(encoding="utf-8")
+          if "ANDROID_KEYSTORE_FILE" not in content:
+              block = '''
+
+          android {
+              signingConfigs {
+                  release {
+                      if (System.getenv("ANDROID_KEYSTORE_FILE")) {
+                          storeFile file(System.getenv("ANDROID_KEYSTORE_FILE"))
+                          storePassword System.getenv("KEYSTORE_PASS")
+                          keyAlias System.getenv("KEY_ALIAS")
+                          keyPassword System.getenv("KEY_PASS")
+                      }
+                  }
+              }
+              buildTypes {
+                  release {
+                      if (System.getenv("ANDROID_KEYSTORE_FILE")) {
+                          signingConfig signingConfigs.release
+                      }
+                  }
+              }
+          }
+          '''
+              gradle_path.write_text(content + block, encoding="utf-8")
+          PY
+
+      - name: Prepare keystore from secrets (optional)
+        run: |
+          set -euo pipefail
+          if [ -n "${ANDROID_KEYSTORE_BASE64:-}" ] && [ -n "${KEYSTORE_PASS:-}" ] && [ -n "${KEY_ALIAS:-}" ] && [ -n "${KEY_PASS:-}" ]; then
+            KEYSTORE_FILE="${RUNNER_TEMP}/steal-an-egg-release.keystore"
+            printf '%s' "${ANDROID_KEYSTORE_BASE64}" | base64 --decode > "${KEYSTORE_FILE}"
+            chmod 600 "${KEYSTORE_FILE}"
+            echo "ANDROID_KEYSTORE_FILE=${KEYSTORE_FILE}" >> "$GITHUB_ENV"
+          fi
+
+      - name: Build debug APK
+        run: |
+          set -euo pipefail
+          cd android
+          chmod +x gradlew
+          ./gradlew assembleDebug --no-daemon --stacktrace
+
+      - name: Build release AAB
+        run: |
+          set -euo pipefail
+          cd android
+          ./gradlew bundleRelease --no-daemon --stacktrace
+
+      - name: Upload APK & AAB artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: steal-an-egg-android-builds
+          path: |
+            android/app/build/outputs/apk/debug/*.apk
+            android/app/build/outputs/bundle/release/*.aab
+          if-no-files-found: error
+          retention-days: 30
