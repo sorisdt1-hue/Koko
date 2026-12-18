@@ -1,0 +1,13 @@
+{
+  "appId": "com.seungju.stealanegg",
+  "appName": "알 도둑: 레어 펫 타이쿤",
+  "webDir": "www",
+  "backgroundColor": "#0B1020",
+  "android": {
+    "backgroundColor": "#0B1020",
+    "allowMixedContent": false
+  },
+  "server": {
+    "androidScheme": "https"
+  }
+}

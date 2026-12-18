@@ -1,0 +1,4 @@
+# 알 도둑: 레어 펫 타이쿤 — 거래소 백엔드 (Flask + gunicorn)
+# CORS 는 app.py 에서 수동 헤더로 처리하므로 flask-cors 는 필요 없습니다.
+Flask>=3.0,<4
+gunicorn>=23.0,<28

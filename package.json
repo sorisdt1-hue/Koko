@@ -1,0 +1,26 @@
+{
+  "name": "steal-an-egg-android",
+  "version": "1.0.0",
+  "private": true,
+  "description": "알 도둑: 레어 펫 타이쿤 — Android 출시용 Capacitor 프로젝트 (AdMob 전면광고 + 1,500원 광고 제거 패스)",
+  "scripts": {
+    "add:android": "cap add android",
+    "sync": "cap sync android",
+    "open:android": "cap open android",
+    "copy": "cap copy android"
+  },
+  "dependencies": {
+    "@capacitor-community/admob": "^8.5.1",
+    "@capacitor/android": "^8.7.1",
+    "@capacitor/core": "^8.7.1",
+    "cordova-plugin-purchase": "^13.20.1"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^8.7.1"
+  },
+  "cordova": {
+    "plugins": {
+      "cordova-plugin-purchase": {}
+    }
+  }
+}
